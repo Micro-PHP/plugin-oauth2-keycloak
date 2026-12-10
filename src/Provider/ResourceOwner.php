@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Micro\Plugin\OAuth2\Client\Keycloak\Provider;
 
+use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 
 /**
@@ -74,7 +75,12 @@ class ResourceOwner implements ResourceOwnerInterface
      */
     protected function getTokenParameter(string $parameter): string|null
     {
-        return \array_key_exists($parameter, $this->response) ? $this->response[$parameter] : null;
+        $value = $this->response[$parameter] ?? null;
+        if ($value !== null && !is_string($value)) {
+            throw new IdentityProviderException(sprintf('Expected a string for userinfo claim "%s".', $parameter), 0, $this->response);
+        }
+
+        return $value;
     }
 
     /**

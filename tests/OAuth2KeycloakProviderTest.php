@@ -13,6 +13,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Token\AccessToken;
+use Micro\Framework\Kernel\Configuration\Exception\InvalidConfigurationException;
 use Micro\Plugin\OAuth2\Client\Facade\Oauth2ClientFacadeInterface;
 use Micro\Plugin\OAuth2\Client\Keycloak\Provider\OAuth2Provider;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -115,7 +116,7 @@ final class OAuth2KeycloakProviderTest extends TestCase
         $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => $jwt])]), [
             'SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC' => "Realm signing key\n" . openssl_pkey_get_details($privateKey)['key'],
         ]);
-        $this->expectException(\UnexpectedValueException::class);
+        $this->expectException(InvalidConfigurationException::class);
         $this->expectExceptionMessage('asymmetric signing algorithm');
         $provider->getResourceOwner($this->accessToken());
     }
@@ -128,9 +129,24 @@ final class OAuth2KeycloakProviderTest extends TestCase
         $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => $jwt])]), [
             'SECURITY_TOKEN_PROVIDER_DEFAULT_SECRET' => $scheme . sys_get_temp_dir() . '/' . bin2hex(random_bytes(16)),
         ]);
-        $this->expectException(\UnexpectedValueException::class);
+        $this->expectException(InvalidConfigurationException::class);
         $this->expectExceptionMessage('verification key file');
         $provider->getResourceOwner($this->accessToken());
+    }
+
+    public function testReportsAnEmptyVerificationKeyFile(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'empty-realm-key-');
+        try {
+            $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => 'unused'])]), [
+                'SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC' => 'file://' . $file,
+            ]);
+            $this->expectException(InvalidConfigurationException::class);
+            $this->expectExceptionMessage('SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC');
+            $provider->getResourceOwner($this->accessToken());
+        } finally {
+            unlink($file);
+        }
     }
 
     public function testRejectsAnExpiredSignedProfile(): void
@@ -144,19 +160,23 @@ final class OAuth2KeycloakProviderTest extends TestCase
         $provider->getResourceOwner($this->accessToken());
     }
 
-    public function testSignedProfilesRequireAnExplicitVerificationKey(): void
+    #[TestWith([[], 'SECURITY_TOKEN_PROVIDER_DEFAULT_SECRET'])]
+    #[TestWith([['SECURITY_TOKEN_PROVIDER_DEFAULT_ALGORITHM' => 'RS256'], 'SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC'])]
+    #[TestWith([['SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC' => ['invalid']], 'SECURITY_TOKEN_PROVIDER_DEFAULT_PUBLIC'])]
+    #[TestWith([['SECURITY_TOKEN_PROVIDER_DEFAULT_ALGORITHM' => 'invalid'], 'SECURITY_TOKEN_PROVIDER_DEFAULT_ALGORITHM'])]
+    public function testSignedProfilesRequireValidVerificationSettings(array $settings, string $settingName): void
     {
         $jwt = JWT::encode(['sub' => 'user'], bin2hex(random_bytes(32)), 'HS256');
-        $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => $jwt])]));
-        $this->expectException(\UnexpectedValueException::class);
-        $this->expectExceptionMessage('verification key');
+        $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => $jwt])]), $settings);
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($settingName);
         $provider->getResourceOwner($this->accessToken());
     }
 
     public function testRejectsAnInvalidJwtField(): void
     {
         $provider = $this->provider(new MockHandler([$this->jsonResponse(['jwt' => []])]));
-        $this->expectException(\UnexpectedValueException::class);
+        $this->expectException(IdentityProviderException::class);
         $this->expectExceptionMessage('signed JWT string');
         $provider->getResourceOwner($this->accessToken());
     }
@@ -168,7 +188,47 @@ final class OAuth2KeycloakProviderTest extends TestCase
         ]));
         $this->expectException(IdentityProviderException::class);
         $this->expectExceptionMessage('invalid_grant: Code expired');
+        $this->expectExceptionCode(400);
         $provider->getAccessToken('authorization_code', ['code' => 'expired-code']);
+    }
+
+    #[TestWith(['not-json', 502])]
+    #[TestWith(['null', 200])]
+    #[TestWith(['{}', 401])]
+    #[TestWith(['{"error":["invalid_grant"]}', 400])]
+    public function testReportsInvalidProviderResponsesWithTheirHttpStatus(string $body, int $status): void
+    {
+        $provider = $this->provider(new MockHandler([new Response($status, ['Content-Type' => 'application/json'], $body)]));
+        $this->expectException(IdentityProviderException::class);
+        $this->expectExceptionCode($status);
+        $provider->getResourceOwner($this->accessToken());
+    }
+
+    #[TestWith([[]])]
+    #[TestWith([['access_token' => ['invalid']]])]
+    #[TestWith([['access_token' => 'token', 'expires_in' => 'later']])]
+    public function testReportsAnInvalidTokenEndpointPayload(array $body): void
+    {
+        $provider = $this->provider(new MockHandler([$this->jsonResponse($body)]));
+        $this->expectException(IdentityProviderException::class);
+        $provider->getAccessToken('authorization_code', ['code' => 'test-code']);
+    }
+
+    public function testReportsAnInvalidUserInfoClaim(): void
+    {
+        $provider = $this->provider(new MockHandler([$this->jsonResponse(['sub' => ['invalid']])]));
+        $this->expectException(IdentityProviderException::class);
+        $this->expectExceptionMessage('sub');
+        $provider->getResourceOwner($this->accessToken())->getId();
+    }
+
+    #[TestWith(['MICRO_OAUTH2_PORTAL_REALM', []])]
+    #[TestWith(['MICRO_OAUTH2_PORTAL_SCOPES', [['invalid']]])]
+    public function testReportsInvalidRealmSettings(string $setting, array $value): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($setting);
+        $this->provider(new MockHandler(), [$setting => $value])->getAuthorizationUrl();
     }
 
     private function provider(MockHandler $transport, array $settings = []): OAuth2Provider

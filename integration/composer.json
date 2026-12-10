@@ -1,7 +1,7 @@
 {
     "name": "micro/keycloak-test-application",
     "type": "project",
-    "description": "Совместная проверка Keycloak, OAuth2 и Security на Micro 1.7",
+    "description": "Micro 1.7 integration tests for Keycloak, OAuth2, and Security",
     "license": "MIT",
     "repositories": [
         {
