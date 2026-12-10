@@ -15,7 +15,6 @@
         }
     ],
     "require": {
-        "php": "~8.2.0 || ~8.3.0",
         "firebase/php-jwt": "^7.0",
         "micro/plugin-oauth2-client": "^1.6"
     },
