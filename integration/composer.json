@@ -1,0 +1,48 @@
+{
+    "name": "micro/keycloak-test-application",
+    "type": "project",
+    "description": "Micro 1.7 integration tests for Keycloak, OAuth2, and Security",
+    "license": "MIT",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "..",
+            "options": {
+                "versions": {
+                    "micro/plugin-oauth2-client-keycloak": "1.7.x-dev"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../../plugin-oauth2-client",
+            "options": {
+                "versions": {
+                    "micro/plugin-oauth2-client": "1.7.x-dev"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../../plugin-security",
+            "options": {
+                "versions": {
+                    "micro/plugin-security": "1.7.x-dev"
+                }
+            }
+        }
+    ],
+    "require": {
+        "micro/kernel": "1.7.0",
+        "micro/plugin-oauth2-client": "1.7.x-dev",
+        "micro/plugin-oauth2-client-keycloak": "1.7.x-dev",
+        "micro/plugin-security": "1.7.x-dev"
+    },
+    "require-dev": {
+        "ext-openssl": "*",
+        "phpunit/phpunit": "^11.5"
+    },
+    "scripts": {
+        "test": "@php -d error_reporting=-1 vendor/bin/phpunit --no-configuration --do-not-cache-result --display-all-issues --fail-on-deprecation --fail-on-phpunit-deprecation --fail-on-warning SecurityUserInfoTest.php"
+    }
+}

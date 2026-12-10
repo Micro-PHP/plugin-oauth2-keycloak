@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Micro\Plugin\OAuth2\Client\Keycloak\Provider;
 
+use League\OAuth2\Client\Grant\AbstractGrant;
 use League\OAuth2\Client\Provider\AbstractProvider;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
@@ -94,23 +95,48 @@ class OAuth2Provider extends AbstractProvider
     /**
      * {@inheritDoc}
      */
+    protected function parseResponse(ResponseInterface $response)
+    {
+        try {
+            return parent::parseResponse($response);
+        } catch (\UnexpectedValueException $error) {
+            throw new IdentityProviderException($error->getMessage(), $response->getStatusCode(), (string) $response->getBody());
+        }
+    }
+
     protected function checkResponse(ResponseInterface $response, $data): void
     {
-        if(is_string($data)) {
-            throw new IdentityProviderException('Invalid response data', 0, $data);
+        $status = $response->getStatusCode();
+        if (!is_array($data)) {
+            throw new IdentityProviderException('Expected an OAuth2 response object.', $status, $data);
         }
 
-        if (empty($data['error'])) {
+        $error = $data['error'] ?? null;
+        if (($error === null || $error === '') && $status < 400) {
             return;
         }
 
-        $error = $data['error'];
-
-        if(isset($data['error_description'])){
+        if (!is_string($error) || $error === '') {
+            throw new IdentityProviderException('Invalid OAuth2 error response.', $status, $data);
+        }
+        if (isset($data['error_description']) && is_string($data['error_description'])) {
             $error .= ': ' . $data['error_description'];
         }
 
-        throw new IdentityProviderException($error, 0, $data);
+        throw new IdentityProviderException($error, $status, $data);
+    }
+
+    protected function createAccessToken(array $response, AbstractGrant $grant)
+    {
+        if (!is_string($response['access_token'] ?? null)) {
+            throw new IdentityProviderException('Expected a string access_token in the token response.', 0, $response);
+        }
+
+        try {
+            return parent::createAccessToken($response, $grant);
+        } catch (\InvalidArgumentException $error) {
+            throw new IdentityProviderException($error->getMessage(), 0, $response);
+        }
     }
 
     /**
@@ -121,7 +147,7 @@ class OAuth2Provider extends AbstractProvider
         $response = $this->fetchResourceOwnerDetails($token);
         if (array_key_exists('jwt', $response)) {
             if (!is_string($response['jwt'])) {
-                throw new \UnexpectedValueException('Expected a signed JWT string in userinfo.');
+                throw new IdentityProviderException('Expected a signed JWT string in userinfo.', 0, $response);
             }
             $response = $response['jwt'];
         }

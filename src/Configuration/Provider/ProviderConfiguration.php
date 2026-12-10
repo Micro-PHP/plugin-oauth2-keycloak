@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Micro\Plugin\OAuth2\Client\Keycloak\Configuration\Provider;
 
+use Micro\Framework\Kernel\Configuration\Exception\InvalidConfigurationException;
 use Micro\Plugin\OAuth2\Client\Configuration\Provider\OAuth2ClientProviderConfiguration;
 use Micro\Plugin\OAuth2\Client\Keycloak\Provider\KeycloakProviderConfigurationInterface;
 
@@ -29,7 +30,12 @@ class ProviderConfiguration extends OAuth2ClientProviderConfiguration implements
      */
     public function getRealm(): string
     {
-        return $this->get(self::CFG_REALM, 'micro');
+        $realm = $this->get(self::CFG_REALM, 'micro', false);
+        if (!is_string($realm)) {
+            throw new InvalidConfigurationException(sprintf('Configuration key "%s" must be a string.', $this->cfg(self::CFG_REALM)));
+        }
+
+        return $realm;
     }
 
     /**
@@ -37,7 +43,15 @@ class ProviderConfiguration extends OAuth2ClientProviderConfiguration implements
      */
     public function getScopesDefault(): array
     {
-        return $this->explodeStringToArray($this->get(self::CFG_SCOPES, 'email,profile'));
+        $scopes = $this->get(self::CFG_SCOPES, 'email,profile');
+        if (is_string($scopes)) {
+            return $this->explodeStringToArray($scopes);
+        }
+        if (!is_array($scopes) || array_filter($scopes, 'is_string') !== $scopes) {
+            throw new InvalidConfigurationException(sprintf('Configuration key "%s" must contain a string or an array of strings.', $this->cfg(self::CFG_SCOPES)));
+        }
+
+        return $scopes;
     }
 
     /**
